@@ -238,17 +238,47 @@
     if (!audioCtx) return;
     try {
       var t = audioCtx.currentTime;
-      var osc = audioCtx.createOscillator();
-      var gain = audioCtx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(320, t);
-      osc.frequency.exponentialRampToValueAtTime(140, t + 0.45);
-      gain.gain.setValueAtTime(0.35, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(t);
-      osc.stop(t + 0.55);
+      var DUR = 2.2; // long and proud
+
+      var master = audioCtx.createGain();
+      master.gain.setValueAtTime(0.4, t);
+      master.gain.setValueAtTime(0.4, t + DUR - 0.15);
+      master.gain.exponentialRampToValueAtTime(0.001, t + DUR);
+      master.connect(audioCtx.destination);
+
+      // Two harsh, slightly detuned square waves = classic game-show "WRONG!" blare
+      var osc1 = audioCtx.createOscillator();
+      osc1.type = 'square';
+      osc1.frequency.setValueAtTime(180, t);
+      var osc2 = audioCtx.createOscillator();
+      osc2.type = 'square';
+      osc2.frequency.setValueAtTime(184, t); // detuned for extra grind
+
+      // A sawtooth an octave down for rumble
+      var osc3 = audioCtx.createOscillator();
+      osc3.type = 'sawtooth';
+      osc3.frequency.setValueAtTime(90, t);
+
+      // Rapid on/off stutter so it really grates
+      var trem = audioCtx.createOscillator();
+      trem.type = 'square';
+      trem.frequency.setValueAtTime(8, t);
+      var tremGain = audioCtx.createGain();
+      tremGain.gain.setValueAtTime(0.5, t);
+      var tremOffset = audioCtx.createGain();
+      tremOffset.gain.setValueAtTime(0.5, t);
+
+      var voice = audioCtx.createGain();
+      voice.gain.setValueAtTime(0.5, t);
+      trem.connect(tremGain);
+      tremGain.connect(voice.gain);
+
+      osc1.connect(voice);
+      osc2.connect(voice);
+      osc3.connect(voice);
+      voice.connect(master);
+
+      [osc1, osc2, osc3, trem].forEach(function (o) { o.start(t); o.stop(t + DUR); });
     } catch (e) {}
   }
 
@@ -256,7 +286,7 @@
     $('flashDetail').textContent = byName + ' caught ' + targetName + ' using a filler word!';
     var flash = $('flash');
     flash.classList.add('show');
-    setTimeout(function () { flash.classList.remove('show'); }, 1600);
+    setTimeout(function () { flash.classList.remove('show'); }, 2300);
   }
 
   // ---------- rendering ----------
