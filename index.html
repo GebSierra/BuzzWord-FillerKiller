@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BuzzWord — The Filler Killer</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #12121a;
+    color: #f0f0f5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100%;
+    padding: 24px 16px;
+  }
+  h1 { font-size: 1.6rem; margin-bottom: 4px; letter-spacing: 0.5px; }
+  .subtitle { color: #8a8a9a; font-size: 0.95rem; margin-bottom: 28px; text-align: center; }
+
+  .card {
+    background: #1d1d2b;
+    border: 1px solid #2e2e42;
+    border-radius: 16px;
+    padding: 24px;
+    width: 100%;
+    max-width: 420px;
+    margin-bottom: 16px;
+  }
+  .card h2 { font-size: 1.05rem; margin-bottom: 14px; color: #c9c9db; }
+
+  input[type="text"] {
+    width: 100%;
+    padding: 13px 14px;
+    border-radius: 10px;
+    border: 1px solid #3a3a52;
+    background: #12121a;
+    color: #fff;
+    font-size: 1rem;
+    margin-bottom: 12px;
+    outline: none;
+  }
+  input[type="text"]:focus { border-color: #6c63ff; }
+  input.code-input { text-transform: uppercase; letter-spacing: 4px; font-weight: 700; text-align: center; }
+
+  button {
+    cursor: pointer;
+    border: none;
+    border-radius: 10px;
+    font-size: 1rem;
+    font-weight: 700;
+    padding: 13px 18px;
+    width: 100%;
+    color: #fff;
+    transition: transform 0.06s ease, filter 0.15s ease;
+  }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: #6c63ff; }
+  .btn-primary:hover:not(:disabled) { filter: brightness(1.12); }
+  .btn-secondary { background: #2e2e42; }
+  .btn-secondary:hover:not(:disabled) { filter: brightness(1.2); }
+
+  .status { color: #8a8a9a; font-size: 0.9rem; text-align: center; min-height: 1.3em; margin-top: 4px; }
+  .status.error { color: #ff6b6b; }
+
+  /* Game screen */
+  #gameScreen { display: none; width: 100%; max-width: 480px; flex-direction: column; align-items: center; }
+  .room-banner {
+    background: #1d1d2b;
+    border: 1px solid #2e2e42;
+    border-radius: 12px;
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    width: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .room-code { font-size: 1.5rem; font-weight: 800; letter-spacing: 5px; color: #6c63ff; }
+  .room-label { color: #8a8a9a; font-size: 0.85rem; }
+  .copy-btn { width: auto; padding: 6px 12px; font-size: 0.8rem; background: #2e2e42; }
+
+  .scoreboard { width: 100%; display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px; }
+  .player-row {
+    background: #1d1d2b;
+    border: 1px solid #2e2e42;
+    border-radius: 12px;
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .player-row.me { border-color: #6c63ff; }
+  .player-name { font-weight: 700; font-size: 1.05rem; }
+  .player-name .you-tag { color: #6c63ff; font-size: 0.8rem; font-weight: 600; margin-left: 6px; }
+  .player-score {
+    font-size: 1.6rem;
+    font-weight: 800;
+    min-width: 44px;
+    text-align: center;
+    color: #ffd166;
+  }
+  .score-label { color: #8a8a9a; font-size: 0.72rem; text-align: center; }
+
+  .buzzers { width: 100%; display: flex; flex-direction: column; gap: 14px; margin-bottom: 20px; }
+  .buzzer-btn {
+    background: radial-gradient(circle at 50% 35%, #ff5252, #c62828);
+    border-radius: 18px;
+    padding: 26px 20px;
+    font-size: 1.25rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    box-shadow: 0 6px 0 #8e1c1c, 0 10px 24px rgba(255, 60, 60, 0.35);
+  }
+  .buzzer-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #8e1c1c; }
+  .buzzer-btn .sub { display: block; font-size: 0.8rem; font-weight: 600; text-transform: none; letter-spacing: 0; opacity: 0.85; margin-top: 4px; }
+
+  .waiting-note { color: #8a8a9a; text-align: center; font-size: 0.95rem; padding: 10px; }
+
+  .reset-btn { background: #2e2e42; max-width: 200px; font-size: 0.85rem; padding: 10px; }
+
+  /* Buzz flash overlay */
+  #flash {
+    position: fixed;
+    inset: 0;
+    background: rgba(198, 40, 40, 0.92);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    z-index: 50;
+    text-align: center;
+    padding: 20px;
+  }
+  #flash.show { display: flex; animation: flashIn 0.15s ease; }
+  #flash .big { font-size: 2.2rem; font-weight: 900; margin-bottom: 8px; }
+  #flash .detail { font-size: 1.2rem; opacity: 0.9; }
+  @keyframes flashIn { from { opacity: 0; transform: scale(1.05); } to { opacity: 1; transform: scale(1); } }
+
+  .footer-note { color: #55556a; font-size: 0.78rem; text-align: center; margin-top: auto; padding-top: 24px; max-width: 420px; }
+</style>
+</head>
+<body>
+
+<h1>🔔 BuzzWord</h1>
+<p class="subtitle" style="margin-bottom:0; font-weight:700; color:#6c63ff;">The Filler Killer</p>
+<p class="subtitle">Catch each other's "um"s and "like"s. Buzz when you hear one!</p>
+
+<!-- ============ LOBBY ============ -->
+<div id="lobbyScreen" style="width:100%; max-width:420px;">
+  <div class="card">
+    <h2>Your name</h2>
+    <input type="text" id="nameInput" maxlength="20" placeholder="e.g. Geb" autocomplete="off">
+  </div>
+
+  <div class="card">
+    <h2>Start a new room</h2>
+    <button class="btn-primary" id="createBtn">Create Room</button>
+  </div>
+
+  <div class="card">
+    <h2>Join a room</h2>
+    <input type="text" id="codeInput" class="code-input" maxlength="6" placeholder="ROOM CODE" autocomplete="off">
+    <button class="btn-secondary" id="joinBtn">Join Room</button>
+  </div>
+
+  <p class="status" id="lobbyStatus"></p>
+</div>
+
+<!-- ============ GAME ============ -->
+<div id="gameScreen">
+  <div class="room-banner">
+    <span class="room-label">ROOM</span>
+    <span class="room-code" id="roomCodeDisplay"></span>
+    <button class="copy-btn" id="copyBtn">Copy code</button>
+  </div>
+
+  <div class="scoreboard" id="scoreboard"></div>
+
+  <div class="buzzers" id="buzzers"></div>
+
+  <button class="reset-btn" id="resetBtn">Reset scores</button>
+</div>
+
+<!-- ============ FLASH OVERLAY ============ -->
+<div id="flash">
+  <div class="big">🚨 BUZZ! 🚨</div>
+  <div class="detail" id="flashDetail"></div>
+</div>
+
+<p class="footer-note">Scores count filler words caught — lower is better! The room stays open as long as the person who created it keeps this page open.</p>
+
+<script>
+(function () {
+  'use strict';
+
+  var PREFIX = 'filler-buzzer-room-';
+  var peer = null;          // my PeerJS object
+  var isHost = false;
+  var hostConn = null;      // (guest only) connection to host
+  var guestConns = {};      // (host only) peerId -> connection
+  var myId = null;          // my player id within the room
+  var roomCode = '';
+  var players = [];         // [{id, name, score}] — host is the source of truth
+  var buzzLocked = false;
+  var audioCtx = null;
+
+  // ---------- helpers ----------
+  function $(id) { return document.getElementById(id); }
+
+  function makeCode() {
+    var chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no confusing 0/O/1/I/L
+    var out = '';
+    for (var i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  function setLobbyStatus(msg, isError) {
+    var el = $('lobbyStatus');
+    el.textContent = msg;
+    el.className = 'status' + (isError ? ' error' : '');
+  }
+
+  function initAudio() {
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function playBuzz() {
+    if (!audioCtx) return;
+    try {
+      var t = audioCtx.currentTime;
+      var osc = audioCtx.createOscillator();
+      var gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(320, t);
+      osc.frequency.exponentialRampToValueAtTime(140, t + 0.45);
+      gain.gain.setValueAtTime(0.35, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + 0.55);
+    } catch (e) {}
+  }
+
+  function showFlash(byName, targetName) {
+    $('flashDetail').textContent = byName + ' caught ' + targetName + ' using a filler word!';
+    var flash = $('flash');
+    flash.classList.add('show');
+    setTimeout(function () { flash.classList.remove('show'); }, 1600);
+  }
+
+  // ---------- rendering ----------
+  function render() {
+    // Scoreboard
+    var sb = $('scoreboard');
+    sb.innerHTML = '';
+    players.forEach(function (p) {
+      var row = document.createElement('div');
+      row.className = 'player-row' + (p.id === myId ? ' me' : '');
+      var youTag = p.id === myId ? '<span class="you-tag">(you)</span>' : '';
+      row.innerHTML =
+        '<div class="player-name">' + escapeHtml(p.name) + youTag + '</div>' +
+        '<div><div class="player-score">' + p.score + '</div>' +
+        '<div class="score-label">caught</div></div>';
+      sb.appendChild(row);
+    });
+
+    // Buzzer buttons — one per OTHER player
+    var bz = $('buzzers');
+    bz.innerHTML = '';
+    var others = players.filter(function (p) { return p.id !== myId; });
+    if (others.length === 0) {
+      var note = document.createElement('div');
+      note.className = 'waiting-note';
+      note.textContent = 'Waiting for someone to join… share the room code above!';
+      bz.appendChild(note);
+    } else {
+      others.forEach(function (p) {
+        var btn = document.createElement('button');
+        btn.className = 'buzzer-btn';
+        btn.innerHTML = '🔔 BUZZ!' +
+          (others.length > 1
+            ? '<span class="sub">Caught ' + escapeHtml(p.name) + '</span>'
+            : '<span class="sub">Caught ' + escapeHtml(p.name) + ' saying a filler word</span>');
+        btn.addEventListener('click', function () { buzz(p.id); });
+        bz.appendChild(btn);
+      });
+    }
+  }
+
+  function escapeHtml(s) {
+    var div = document.createElement('div');
+    div.textContent = s;
+    return div.innerHTML;
+  }
+
+  // ---------- game logic (host is source of truth) ----------
+  function hostApplyBuzz(byId, targetId) {
+    var by = players.find(function (p) { return p.id === byId; });
+    var target = players.find(function (p) { return p.id === targetId; });
+    if (!by || !target) return;
+    target.score += 1;
+    broadcast({ type: 'buzzed', players: players, byName: by.name, targetName: target.name });
+    // Host reacts locally too
+    onBuzzed(players, by.name, target.name);
+  }
+
+  function hostResetScores() {
+    players.forEach(function (p) { p.score = 0; });
+    broadcast({ type: 'state', players: players });
+    render();
+  }
+
+  function broadcast(msg) {
+    Object.keys(guestConns).forEach(function (k) {
+      try { guestConns[k].send(msg); } catch (e) {}
+    });
+  }
+
+  function onBuzzed(newPlayers, byName, targetName) {
+    players = newPlayers;
+    render();
+    playBuzz();
+    showFlash(byName, targetName);
+  }
+
+  function buzz(targetId) {
+    if (buzzLocked) return;
+    buzzLocked = true;
+    setTimeout(function () { buzzLocked = false; }, 900);
+    initAudio();
+    if (isHost) {
+      hostApplyBuzz(myId, targetId);
+    } else if (hostConn && hostConn.open) {
+      hostConn.send({ type: 'buzz', target: targetId });
+    }
+  }
+
+  // ---------- host ----------
+  function createRoom() {
+    var name = $('nameInput').value.trim();
+    if (!name) { setLobbyStatus('Please enter your name first.', true); return; }
+    initAudio();
+    setLobbyStatus('Creating room…');
+    $('createBtn').disabled = true;
+
+    roomCode = makeCode();
+    peer = new Peer(PREFIX + roomCode, { debug: 1 });
+
+    peer.on('open', function () {
+      isHost = true;
+      myId = 'host';
+      players = [{ id: 'host', name: name, score: 0 }];
+      enterGame();
+    });
+
+    peer.on('connection', function (conn) {
+      conn.on('open', function () {
+        // wait for their hello (name)
+      });
+      conn.on('data', function (data) {
+        if (!data || typeof data !== 'object') return;
+        if (data.type === 'hello') {
+          var pid = conn.peer;
+          guestConns[pid] = conn;
+          players.push({ id: pid, name: String(data.name).slice(0, 20) || 'Player', score: 0 });
+          broadcast({ type: 'state', players: players });
+          render();
+        } else if (data.type === 'buzz') {
+          hostApplyBuzz(conn.peer, data.target);
+        } else if (data.type === 'reset') {
+          hostResetScores();
+        }
+      });
+      conn.on('close', function () { hostDropGuest(conn.peer); });
+      conn.on('error', function () { hostDropGuest(conn.peer); });
+    });
+
+    peer.on('error', function (err) {
+      if (err.type === 'unavailable-id') {
+        // rare code collision — try again with a new code
+        try { peer.destroy(); } catch (e) {}
+        createRoomRetry(name);
+      } else {
+        $('createBtn').disabled = false;
+        setLobbyStatus('Could not create room (' + err.type + '). Check your internet and try again.', true);
+      }
+    });
+  }
+
+  function createRoomRetry(name) {
+    roomCode = makeCode();
+    peer = new Peer(PREFIX + roomCode, { debug: 1 });
+    peer.on('open', function () {
+      isHost = true;
+      myId = 'host';
+      players = [{ id: 'host', name: name, score: 0 }];
+      enterGame();
+    });
+    peer.on('error', function (err) {
+      $('createBtn').disabled = false;
+      setLobbyStatus('Could not create room (' + err.type + '). Please try again.', true);
+    });
+  }
+
+  function hostDropGuest(pid) {
+    if (!guestConns[pid]) return;
+    delete guestConns[pid];
+    players = players.filter(function (p) { return p.id !== pid; });
+    broadcast({ type: 'state', players: players });
+    render();
+  }
+
+  // ---------- guest ----------
+  function joinRoom() {
+    var name = $('nameInput').value.trim();
+    var code = $('codeInput').value.trim().toUpperCase();
+    if (!name) { setLobbyStatus('Please enter your name first.', true); return; }
+    if (code.length < 4) { setLobbyStatus('Please enter the 4-letter room code.', true); return; }
+    initAudio();
+    setLobbyStatus('Joining room ' + code + '…');
+    $('joinBtn').disabled = true;
+
+    roomCode = code;
+    peer = new Peer(undefined, { debug: 1 });
+
+    var joined = false;
+    peer.on('open', function (id) {
+      myId = id;
+      hostConn = peer.connect(PREFIX + code, { reliable: true });
+
+      hostConn.on('open', function () {
+        hostConn.send({ type: 'hello', name: name });
+      });
+
+      hostConn.on('data', function (data) {
+        if (!data || typeof data !== 'object') return;
+        if (data.type === 'state') {
+          players = data.players;
+          if (!joined) { joined = true; enterGame(); }
+          render();
+        } else if (data.type === 'buzzed') {
+          if (!joined) { joined = true; enterGame(); }
+          onBuzzed(data.players, data.byName, data.targetName);
+        }
+      });
+
+      hostConn.on('close', function () {
+        alert('The room closed (the host left or lost connection). The page will reload.');
+        location.reload();
+      });
+
+      // If nothing happens in 8s the room probably doesn't exist
+      setTimeout(function () {
+        if (!joined) {
+          setLobbyStatus('Could not find room ' + code + '. Double-check the code — and make sure the host still has their page open.', true);
+          $('joinBtn').disabled = false;
+          try { peer.destroy(); } catch (e) {}
+        }
+      }, 8000);
+    });
+
+    peer.on('error', function (err) {
+      if (joined) return;
+      setLobbyStatus('Could not join (' + err.type + '). Double-check the code and try again.', true);
+      $('joinBtn').disabled = false;
+    });
+  }
+
+  // ---------- UI ----------
+  function enterGame() {
+    $('lobbyScreen').style.display = 'none';
+    $('gameScreen').style.display = 'flex';
+    $('roomCodeDisplay').textContent = roomCode;
+    render();
+  }
+
+  $('createBtn').addEventListener('click', createRoom);
+  $('joinBtn').addEventListener('click', joinRoom);
+  $('codeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') joinRoom(); });
+
+  $('copyBtn').addEventListener('click', function () {
+    var text = roomCode;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text);
+      $('copyBtn').textContent = 'Copied!';
+      setTimeout(function () { $('copyBtn').textContent = 'Copy code'; }, 1500);
+    }
+  });
+
+  $('resetBtn').addEventListener('click', function () {
+    if (isHost) hostResetScores();
+    else if (hostConn && hostConn.open) hostConn.send({ type: 'reset' });
+  });
+
+  window.addEventListener('beforeunload', function () {
+    try { if (peer) peer.destroy(); } catch (e) {}
+  });
+})();
+</script>
+</body>
+</html>
