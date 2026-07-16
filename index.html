@@ -125,6 +125,23 @@
 
   .reset-btn { background: #2e2e42; max-width: 200px; font-size: 0.85rem; padding: 10px; }
 
+  .focus-box { width: 100%; margin-bottom: 20px; }
+  .focus-label { color: #8a8a9a; font-size: 0.85rem; margin-bottom: 8px; text-align: center; }
+  #focusInput {
+    width: 100%;
+    padding: 18px 16px;
+    border-radius: 14px;
+    border: 2px solid #ffd166;
+    background: #1d1d2b;
+    color: #ffd166;
+    font-size: 1.7rem;
+    font-weight: 800;
+    text-align: center;
+    outline: none;
+  }
+  #focusInput::placeholder { color: #6a6a55; font-weight: 500; font-size: 1.1rem; }
+  #focusInput:focus { border-color: #ffe08a; box-shadow: 0 0 18px rgba(255, 209, 102, 0.25); }
+
   /* Buzz flash overlay */
   #flash {
     position: fixed;
@@ -185,6 +202,11 @@
 
   <div class="buzzers" id="buzzers"></div>
 
+  <div class="focus-box">
+    <div class="focus-label">✨ Session focus — everyone sees this</div>
+    <input type="text" id="focusInput" maxlength="60" placeholder="e.g. passion, pronunciation, tone of voice…" autocomplete="off">
+  </div>
+
   <button class="reset-btn" id="resetBtn">Reset scores</button>
 </div>
 
@@ -209,6 +231,7 @@
   var roomCode = '';
   var players = [];         // [{id, name, score}] — host is the source of truth
   var buzzLocked = false;
+  var sharedNote = '';
   var audioCtx = null;
 
   // ---------- helpers ----------
@@ -234,15 +257,16 @@
     if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
   }
 
-  function playBuzz() {
+  function playBuzz(volume) {
     if (!audioCtx) return;
     try {
+      var vol = (typeof volume === 'number') ? volume : 0.4;
       var t = audioCtx.currentTime;
       var DUR = 2.2; // long and proud
 
       var master = audioCtx.createGain();
-      master.gain.setValueAtTime(0.4, t);
-      master.gain.setValueAtTime(0.4, t + DUR - 0.15);
+      master.gain.setValueAtTime(vol, t);
+      master.gain.setValueAtTime(vol, t + DUR - 0.15);
       master.gain.exponentialRampToValueAtTime(0.001, t + DUR);
       master.connect(audioCtx.destination);
 
@@ -340,9 +364,9 @@
     var target = players.find(function (p) { return p.id === targetId; });
     if (!by || !target) return;
     target.score += 1;
-    broadcast({ type: 'buzzed', players: players, byName: by.name, targetName: target.name });
+    broadcast({ type: 'buzzed', players: players, byName: by.name, targetName: target.name, byId: byId });
     // Host reacts locally too
-    onBuzzed(players, by.name, target.name);
+    onBuzzed(players, by.name, target.name, byId);
   }
 
   function hostResetScores() {
@@ -357,11 +381,26 @@
     });
   }
 
-  function onBuzzed(newPlayers, byName, targetName) {
+  function onBuzzed(newPlayers, byName, targetName, byId) {
     players = newPlayers;
     render();
-    playBuzz();
+    // Quieter for the person who pressed the buzzer, full blast for everyone else
+    playBuzz(byId === myId ? 0.08 : 0.4);
     showFlash(byName, targetName);
+  }
+
+  function applyNote(text) {
+    sharedNote = String(text == null ? '' : text).slice(0, 60);
+    var input = $('focusInput');
+    // Don't overwrite while this person is typing in it
+    if (document.activeElement !== input && input.value !== sharedNote) {
+      input.value = sharedNote;
+    }
+  }
+
+  function hostSetNote(text) {
+    sharedNote = String(text == null ? '' : text).slice(0, 60);
+    broadcast({ type: 'note', text: sharedNote });
   }
 
   function buzz(targetId) {
@@ -404,12 +443,15 @@
           var pid = conn.peer;
           guestConns[pid] = conn;
           players.push({ id: pid, name: String(data.name).slice(0, 20) || 'Player', score: 0 });
-          broadcast({ type: 'state', players: players });
+          broadcast({ type: 'state', players: players, note: sharedNote });
           render();
         } else if (data.type === 'buzz') {
           hostApplyBuzz(conn.peer, data.target);
         } else if (data.type === 'reset') {
           hostResetScores();
+        } else if (data.type === 'note') {
+          hostSetNote(data.text);
+          applyNote(sharedNote);
         }
       });
       conn.on('close', function () { hostDropGuest(conn.peer); });
@@ -478,10 +520,13 @@
         if (data.type === 'state') {
           players = data.players;
           if (!joined) { joined = true; enterGame(); }
+          if (typeof data.note === 'string') applyNote(data.note);
           render();
         } else if (data.type === 'buzzed') {
           if (!joined) { joined = true; enterGame(); }
-          onBuzzed(data.players, data.byName, data.targetName);
+          onBuzzed(data.players, data.byName, data.targetName, data.byId);
+        } else if (data.type === 'note') {
+          applyNote(data.text);
         }
       });
 
@@ -526,6 +571,17 @@
       $('copyBtn').textContent = 'Copied!';
       setTimeout(function () { $('copyBtn').textContent = 'Copy code'; }, 1500);
     }
+  });
+
+  var noteTimer = null;
+  $('focusInput').addEventListener('input', function () {
+    var text = $('focusInput').value.slice(0, 60);
+    sharedNote = text;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () {
+      if (isHost) hostSetNote(text);
+      else if (hostConn && hostConn.open) hostConn.send({ type: 'note', text: text });
+    }, 250);
   });
 
   $('resetBtn').addEventListener('click', function () {
