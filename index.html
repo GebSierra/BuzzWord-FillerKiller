@@ -159,6 +159,7 @@
   #flash .big { font-size: 2.2rem; font-weight: 900; margin-bottom: 8px; }
   #flash .detail { font-size: 1.2rem; opacity: 0.9; }
   @keyframes flashIn { from { opacity: 0; transform: scale(1.05); } to { opacity: 1; transform: scale(1); } }
+  #flash.mine { background: rgba(46, 160, 67, 0.92); }
 
   .footer-note { color: #55556a; font-size: 0.78rem; text-align: center; margin-top: auto; padding-top: 24px; max-width: 420px; }
 </style>
@@ -306,11 +307,19 @@
     } catch (e) {}
   }
 
-  function showFlash(byName, targetName) {
-    $('flashDetail').textContent = byName + ' caught ' + targetName + ' using a filler word!';
+  function showFlash(byName, targetName, mine) {
     var flash = $('flash');
+    if (mine) {
+      flash.classList.add('mine');
+      flash.querySelector('.big').textContent = '✅ BUZZ SENT!';
+      $('flashDetail').textContent = 'You caught ' + targetName + ' — their buzzer is going off!';
+    } else {
+      flash.classList.remove('mine');
+      flash.querySelector('.big').textContent = '🚨 BUZZ! 🚨';
+      $('flashDetail').textContent = byName + ' caught ' + targetName + ' using a filler word!';
+    }
     flash.classList.add('show');
-    setTimeout(function () { flash.classList.remove('show'); }, 2300);
+    setTimeout(function () { flash.classList.remove('show'); }, mine ? 1200 : 2300);
   }
 
   // ---------- rendering ----------
@@ -384,9 +393,10 @@
   function onBuzzed(newPlayers, byName, targetName, byId) {
     players = newPlayers;
     render();
-    // Quieter for the person who pressed the buzzer, full blast for everyone else
-    playBuzz(byId === myId ? 0.08 : 0.4);
-    showFlash(byName, targetName);
+    var mine = byId === myId;
+    // No sound for the person who pressed it — they get a visual confirmation instead
+    if (!mine) playBuzz(0.4);
+    showFlash(byName, targetName, mine);
   }
 
   function applyNote(text) {
