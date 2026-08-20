@@ -128,19 +128,59 @@
   .focus-box { width: 100%; margin-bottom: 20px; }
   .focus-label { color: #8a8a9a; font-size: 0.85rem; margin-bottom: 8px; text-align: center; }
   #focusInput {
+    display: block;
     width: 100%;
     padding: 18px 16px;
     border-radius: 14px;
     border: 2px solid #ffd166;
     background: #1d1d2b;
     color: #ffd166;
+    font-family: inherit;
     font-size: 1.7rem;
     font-weight: 800;
     text-align: center;
     outline: none;
+    resize: none;
+    overflow: hidden;
+    line-height: 1.3;
   }
   #focusInput::placeholder { color: #6a6a55; font-weight: 500; font-size: 1.1rem; }
   #focusInput:focus { border-color: #ffe08a; box-shadow: 0 0 18px rgba(255, 209, 102, 0.25); }
+
+  .timer-box {
+    width: 100%;
+    background: #1d1d2b;
+    border: 1px solid #2e2e42;
+    border-radius: 14px;
+    padding: 18px;
+    margin-bottom: 20px;
+    text-align: center;
+  }
+  .timer-label { color: #8a8a9a; font-size: 0.85rem; margin-bottom: 10px; }
+  .timer-setup { display: flex; gap: 10px; align-items: center; }
+  .timer-setup input[type="number"] {
+    flex: 1;
+    padding: 13px 14px;
+    border-radius: 10px;
+    border: 1px solid #3a3a52;
+    background: #12121a;
+    color: #fff;
+    font-size: 1rem;
+    outline: none;
+    -moz-appearance: textfield;
+  }
+  .timer-setup input[type="number"]:focus { border-color: #4ecdc4; }
+  .timer-setup button { width: auto; flex: 1; background: #2e9e5b; }
+  .timer-setup button:hover:not(:disabled) { filter: brightness(1.12); }
+  .timer-display {
+    font-size: 2.8rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #4ecdc4;
+    margin-bottom: 12px;
+  }
+  .timer-display.done { color: #ffd166; }
+  .timer-cancel-btn { background: #b23b3b; max-width: 160px; margin: 0 auto; }
 
   /* Buzz flash overlay */
   #flash {
@@ -205,7 +245,19 @@
 
   <div class="focus-box">
     <div class="focus-label">✨ Session focus — everyone sees this</div>
-    <input type="text" id="focusInput" maxlength="60" placeholder="e.g. passion, pronunciation, tone of voice…" autocomplete="off">
+    <textarea id="focusInput" maxlength="200" rows="1" placeholder="e.g. passion, pronunciation, tone of voice…"></textarea>
+  </div>
+
+  <div class="timer-box">
+    <div class="timer-label">⏱ Shared Timer — everyone hears it end</div>
+    <div id="timerIdleView" class="timer-setup">
+      <input type="number" id="timerSeconds" min="1" max="3600" placeholder="Seconds" value="60">
+      <button id="timerStartBtn">Start</button>
+    </div>
+    <div id="timerRunningView" style="display:none;">
+      <div class="timer-display" id="timerDisplay">0:00</div>
+      <button class="timer-cancel-btn" id="timerCancelBtn">Cancel</button>
+    </div>
   </div>
 
   <button class="reset-btn" id="resetBtn">Reset scores</button>
@@ -234,6 +286,8 @@
   var buzzLocked = false;
   var sharedNote = '';
   var audioCtx = null;
+  var timerEndTime = null;   // ms epoch when the current shared timer finishes, or null if idle
+  var timerInterval = null;
 
   // ---------- helpers ----------
   function $(id) { return document.getElementById(id); }
@@ -305,6 +359,80 @@
 
       [osc1, osc2, osc3, trem].forEach(function (o) { o.start(t); o.stop(t + DUR); });
     } catch (e) {}
+  }
+
+  function playDing() {
+    if (!audioCtx) return;
+    try {
+      var t = audioCtx.currentTime;
+      [880, 1318.5].forEach(function (freq, i) { // a gentle perfect-fifth bell
+        var osc = audioCtx.createOscillator();
+        var gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.exponentialRampToValueAtTime(i === 0 ? 0.28 : 0.16, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + 1.7);
+      });
+    } catch (e) {}
+  }
+
+  // ---------- shared timer ----------
+  function formatSeconds(sec) {
+    sec = Math.max(0, Math.round(sec));
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function startLocalCountdown(endTime) {
+    timerEndTime = endTime;
+    clearInterval(timerInterval);
+    $('timerIdleView').style.display = 'none';
+    $('timerRunningView').style.display = 'block';
+    $('timerDisplay').classList.remove('done');
+
+    function tick() {
+      var remaining = (timerEndTime - Date.now()) / 1000;
+      if (remaining <= 0) {
+        $('timerDisplay').textContent = '0:00';
+        $('timerDisplay').classList.add('done');
+        clearInterval(timerInterval);
+        timerInterval = null;
+        initAudio();
+        playDing();
+        setTimeout(function () {
+          if (!timerInterval) resetTimerUI();
+        }, 3000);
+        return;
+      }
+      $('timerDisplay').textContent = formatSeconds(remaining);
+    }
+    tick();
+    timerInterval = setInterval(tick, 200);
+  }
+
+  function resetTimerUI() {
+    clearInterval(timerInterval);
+    timerInterval = null;
+    timerEndTime = null;
+    $('timerRunningView').style.display = 'none';
+    $('timerIdleView').style.display = 'flex';
+  }
+
+  function hostStartTimer(seconds) {
+    var endTime = Date.now() + seconds * 1000;
+    broadcast({ type: 'timerStart', endTime: endTime });
+    startLocalCountdown(endTime);
+  }
+
+  function hostCancelTimer() {
+    broadcast({ type: 'timerCancel' });
+    resetTimerUI();
   }
 
   function showFlash(byName, targetName, mine) {
@@ -399,17 +527,24 @@
     showFlash(byName, targetName, mine);
   }
 
+  function autoGrowFocusInput() {
+    var input = $('focusInput');
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
+  }
+
   function applyNote(text) {
-    sharedNote = String(text == null ? '' : text).slice(0, 60);
+    sharedNote = String(text == null ? '' : text).slice(0, 200);
     var input = $('focusInput');
     // Don't overwrite while this person is typing in it
     if (document.activeElement !== input && input.value !== sharedNote) {
       input.value = sharedNote;
     }
+    autoGrowFocusInput();
   }
 
   function hostSetNote(text) {
-    sharedNote = String(text == null ? '' : text).slice(0, 60);
+    sharedNote = String(text == null ? '' : text).slice(0, 200);
     broadcast({ type: 'note', text: sharedNote });
   }
 
@@ -453,7 +588,7 @@
           var pid = conn.peer;
           guestConns[pid] = conn;
           players.push({ id: pid, name: String(data.name).slice(0, 20) || 'Player', score: 0 });
-          broadcast({ type: 'state', players: players, note: sharedNote });
+          broadcast({ type: 'state', players: players, note: sharedNote, timerEndTime: timerEndTime });
           render();
         } else if (data.type === 'buzz') {
           hostApplyBuzz(conn.peer, data.target);
@@ -462,6 +597,11 @@
         } else if (data.type === 'note') {
           hostSetNote(data.text);
           applyNote(sharedNote);
+        } else if (data.type === 'timerRequest') {
+          var secs = Math.max(1, Math.min(3600, Math.round(Number(data.seconds) || 0)));
+          hostStartTimer(secs);
+        } else if (data.type === 'timerCancelRequest') {
+          hostCancelTimer();
         }
       });
       conn.on('close', function () { hostDropGuest(conn.peer); });
@@ -531,12 +671,21 @@
           players = data.players;
           if (!joined) { joined = true; enterGame(); }
           if (typeof data.note === 'string') applyNote(data.note);
+          if (data.timerEndTime) {
+            if (timerEndTime !== data.timerEndTime) startLocalCountdown(data.timerEndTime);
+          } else if (timerEndTime) {
+            resetTimerUI();
+          }
           render();
         } else if (data.type === 'buzzed') {
           if (!joined) { joined = true; enterGame(); }
           onBuzzed(data.players, data.byName, data.targetName, data.byId);
         } else if (data.type === 'note') {
           applyNote(data.text);
+        } else if (data.type === 'timerStart') {
+          startLocalCountdown(data.endTime);
+        } else if (data.type === 'timerCancel') {
+          resetTimerUI();
         }
       });
 
@@ -568,6 +717,7 @@
     $('gameScreen').style.display = 'flex';
     $('roomCodeDisplay').textContent = roomCode;
     render();
+    autoGrowFocusInput();
   }
 
   $('createBtn').addEventListener('click', createRoom);
@@ -585,7 +735,8 @@
 
   var noteTimer = null;
   $('focusInput').addEventListener('input', function () {
-    var text = $('focusInput').value.slice(0, 60);
+    autoGrowFocusInput();
+    var text = $('focusInput').value.slice(0, 200);
     sharedNote = text;
     clearTimeout(noteTimer);
     noteTimer = setTimeout(function () {
@@ -597,6 +748,24 @@
   $('resetBtn').addEventListener('click', function () {
     if (isHost) hostResetScores();
     else if (hostConn && hostConn.open) hostConn.send({ type: 'reset' });
+  });
+
+  $('timerStartBtn').addEventListener('click', function () {
+    initAudio();
+    var seconds = Math.max(1, Math.min(3600, Math.round(Number($('timerSeconds').value) || 0)));
+    if (isHost) {
+      hostStartTimer(seconds);
+    } else if (hostConn && hostConn.open) {
+      hostConn.send({ type: 'timerRequest', seconds: seconds });
+    }
+  });
+
+  $('timerCancelBtn').addEventListener('click', function () {
+    if (isHost) {
+      hostCancelTimer();
+    } else if (hostConn && hostConn.open) {
+      hostConn.send({ type: 'timerCancelRequest' });
+    }
   });
 
   window.addEventListener('beforeunload', function () {
